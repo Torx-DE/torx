@@ -55,7 +55,6 @@ use smithay::{
     utils::{DeviceFd, Monotonic, Time},
     wayland::presentation::Refresh,
 };
-use smithay_drm_extras::drm_scanner::{DrmScanEvent, DrmScanner};
 use tracing::{error, info, warn};
 use smithay::backend::egl::Error as EglError;
 
@@ -114,7 +113,8 @@ impl Drop for SurfaceData {
 pub struct DeviceData {
     surfaces: HashMap<crtc::Handle, SurfaceData>,
     drm_output_manager: OutputManagerT,
-    drm_scanner: DrmScanner,
+    /// Connector state from the last scan (connector -> assigned crtc).
+    known: HashMap<connector::Handle, Option<crtc::Handle>>,
     render_node: Option<DrmNode>,
     registration_token: RegistrationToken,
 }
@@ -459,7 +459,7 @@ impl TorxState {
             DeviceData {
                 registration_token,
                 drm_output_manager,
-                drm_scanner: DrmScanner::new(),
+                known: HashMap::new(),
                 render_node: Some(render_node),
                 surfaces: HashMap::new(),
             },
@@ -616,32 +616,88 @@ impl TorxState {
     }
 
     fn device_changed(&mut self, node: DrmNode) {
-        let scan_result = {
+        // Connector scan, hand-rolled over the drm control API: pair each
+        // connected connector with a free crtc via its encoders'
+        // possible_crtcs masks, and diff against the last scan.
+        enum ScanEvent {
+            Connected(connector::Info, crtc::Handle),
+            Disconnected(connector::Info, crtc::Handle),
+        }
+        let mut events: Vec<ScanEvent> = Vec::new();
+        let mut next_known: HashMap<connector::Handle, Option<crtc::Handle>> = HashMap::new();
+        {
             let udev = crate::udev_data!(self);
             let Some(device) = udev.devices.get_mut(&node) else { return };
-            match device
-                .drm_scanner
-                .scan_connectors(device.drm_output_manager.device())
-            {
-                Ok(scan_result) => scan_result,
-                Err(err) => {
-                    tracing::warn!(?err, "Failed to scan connectors");
-                    return;
+            let dev = device.drm_output_manager.device();
+            let Ok(res) = dev.resource_handles() else { return };
+            let crtc_list: Vec<crtc::Handle> = res.crtcs().to_vec();
+            let mut taken: HashMap<crtc::Handle, bool> = device
+                .surfaces
+                .keys()
+                .copied()
+                .map(|c| (c, true))
+                .collect();
+            // A crtc assigned to a connector we already know keeps its owner.
+            for crtc in device.known.values().flatten() {
+                taken.entry(*crtc).or_insert(false);
+            }
+            for &ch in res.connectors() {
+                let Ok(info) = dev.get_connector(ch, false) else { continue };
+                let crtc = match info.state() {
+                    connector::State::Connected => {
+                        // Keep the current assignment if it still works.
+                        let current = info
+                            .current_encoder()
+                            .and_then(|enc| dev.get_encoder(enc).ok())
+                            .and_then(|enc| enc.crtc())
+                            .filter(|c| crtc_list.contains(c));
+                        current.or_else(|| {
+                            for &enc in info.encoders() {
+                                if let Ok(enc_info) = dev.get_encoder(enc) {
+                                    let candidates = res.filter_crtcs(enc_info.possible_crtcs());
+                                    for &c in &candidates {
+                                        if !taken.get(&c).copied().unwrap_or(false) {
+                                            return Some(c);
+                                        }
+                                    }
+                                }
+                            }
+                            None
+                        })
+                    }
+                    _ => None,
+                };
+                if let Some(c) = crtc {
+                    taken.entry(c).or_insert(false);
+                }
+                next_known.insert(ch, crtc);
+                match (device.known.get(&ch), crtc) {
+                    (_, Some(c)) if device.known.get(&ch).copied().flatten() != Some(c) => {
+                        events.push(ScanEvent::Connected(info, c));
+                    }
+                    (Some(Some(old)), None) => {
+                        if let Ok(old_info) = dev.get_connector(ch, false) {
+                            events.push(ScanEvent::Disconnected(old_info, *old));
+                        }
+                    }
+                    _ => {}
                 }
             }
-        };
+        }
+        let known = next_known;
+        let udev = crate::udev_data!(self);
+        if let Some(device) = udev.devices.get_mut(&node) {
+            device.known = known;
+        }
 
-        for event in scan_result {
+        for event in events {
             match event {
-                DrmScanEvent::Connected {
-                    connector,
-                    crtc: Some(crtc),
-                } => self.connector_connected(node, connector, crtc),
-                DrmScanEvent::Disconnected {
-                    connector,
-                    crtc: Some(crtc),
-                } => self.connector_disconnected(node, connector, crtc),
-                _ => {}
+                ScanEvent::Connected(connector, crtc) => {
+                    self.connector_connected(node, connector, crtc)
+                }
+                ScanEvent::Disconnected(connector, crtc) => {
+                    self.connector_disconnected(node, connector, crtc)
+                }
             }
         }
     }
@@ -650,10 +706,14 @@ impl TorxState {
         let crtcs: Vec<(connector::Info, crtc::Handle)> = {
             let udev = crate::udev_data!(self);
             let Some(device) = udev.devices.get_mut(&node) else { return };
+            let dev = device.drm_output_manager.device();
             device
-                .drm_scanner
-                .crtcs()
-                .map(|(info, crtc)| (info.clone(), crtc))
+                .known
+                .iter()
+                .filter_map(|(conn, crtc)| crtc.map(|c| (*conn, c)))
+                .filter_map(|(conn, crtc)| {
+                    dev.get_connector(conn, false).ok().map(|info| (info, crtc))
+                })
                 .collect()
         };
 

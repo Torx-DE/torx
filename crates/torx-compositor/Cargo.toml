@@ -12,7 +12,6 @@ path = "src/main.rs"
 [dependencies]
 bitflags = "2"
 smithay.workspace = true
-smithay-drm-extras.workspace = true
 thiserror.workspace = true
 calloop.workspace = true
 cosmic-text.workspace = true

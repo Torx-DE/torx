@@ -10,6 +10,6 @@ jobs:
       - uses: actions/checkout@v4
         with: { repository: Torx-DE/torx-libs, path: torx-libs }
       # libudev/libinput/libseat/libgbm: the DRM backend links them.
-      - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev pkg-config libudev-dev libinput-dev libseat-dev libgbm-dev libdrm-dev libdisplay-info-dev
+      - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev pkg-config libudev-dev libinput-dev libseat-dev libgbm-dev libdrm-dev
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --manifest-path torx/Cargo.toml
