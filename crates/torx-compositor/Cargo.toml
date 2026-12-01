@@ -1,0 +1,29 @@
+[package]
+name = "torx-compositor"
+description = "Torx compositor: Smithay-based Wayland compositor with the Dock (macOS-style) shell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "torx"
+path = "src/main.rs"
+
+[dependencies]
+bitflags = "2"
+smithay.workspace = true
+calloop.workspace = true
+cosmic-text.workspace = true
+tiny-skia.workspace = true
+xkbcommon = { workspace = true, features = ["wayland"] }
+png.workspace = true
+chrono.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+torx-layout.workspace = true
+torx-model.workspace = true
+torx-config.workspace = true
+torx-style.workspace = true
+torx-shell.workspace = true
+torx-services.workspace = true
+torx-ipc.workspace = true
