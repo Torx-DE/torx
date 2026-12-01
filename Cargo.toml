@@ -4,7 +4,7 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-license = "MIT"
+license = "GPL-3.0-only"
 
 [workspace.dependencies]
 # Shared Torx crates (side-by-side checkout of torx-libs).

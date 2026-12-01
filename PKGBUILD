@@ -7,7 +7,7 @@ pkgrel=1
 pkgdesc='Torx Desktop Environment: Wayland compositor and shell'
 arch=(x86_64 aarch64)
 url="https://github.com/${_gh_org}/torx"
-license=(MIT)
+license=(GPL3)
 depends=(libxkbcommon libxkbcommon-x11 wayland mesa libglvnd noto-fonts cage dbus
          xdg-desktop-portal xdg-desktop-portal-gtk)
 makedepends=(git cargo pkgconf)

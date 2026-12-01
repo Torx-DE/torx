@@ -26,4 +26,4 @@ Check out `torx-libs` next to this repo first, it is a path dependency.
 App icons are from the Papirus icon theme (GPL-3.0), see the credits in
 `torx-libs`.
 
-MIT licensed, see LICENSE.
+GPL-3.0 licensed, see LICENSE.
