@@ -8,10 +8,11 @@ pkgdesc='Torx Desktop Environment: Wayland compositor and shell'
 arch=(x86_64 aarch64)
 url="https://github.com/${_gh_org}/torx"
 license=(GPL3)
-depends=(libxkbcommon libxkbcommon-x11 wayland mesa libglvnd noto-fonts cage dbus
-         xdg-desktop-portal xdg-desktop-portal-gtk)
+depends=(libxkbcommon libxkbcommon-x11 wayland mesa libglvnd noto-fonts libinput
+         libseat dbus xdg-desktop-portal xdg-desktop-portal-gtk)
 makedepends=(git cargo pkgconf)
 optdepends=('libx11: run Torx nested in an X11 session'
+            'cage: kiosk fallback if the DRM backend cannot start'
             'torxctl: command line control (torxctl mode, torxctl windows, ...)'
             'screw: the Torx terminal emulator'
             'torx-settings: the Torx system settings app')

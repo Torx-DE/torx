@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # torx-session - start the Torx Desktop Environment.
 #
-#  * From a display manager (SDDM, GDM, LightDM, greetd): there is no
-#    graphical session yet. Torx has no native DRM/KMS backend at this
-#    stage, so it runs fullscreen inside `cage`, a tiny kiosk compositor
-#    that owns the GPU and the input devices. This is a stopgap until the
-#    native DRM backend lands.
+#  * From a display manager (SDDM, GDM, LightDM, greetd): the native
+#    DRM/KMS backend owns the GPU and the input devices directly, no
+#    helper compositor involved. If DRM is unavailable, it falls back to
+#    running fullscreen inside `cage` when that is installed.
 #  * From inside an existing Wayland/X11 session: Torx runs as a window.
 #
 # Exit status 0 from the compositor (e.g. "Quit Torx") ends the session.
@@ -37,11 +36,16 @@ log="$log_dir/session.log"
 run_torx() {
     if [ -n "${WAYLAND_DISPLAY:-}" ] || [ -n "${DISPLAY:-}" ]; then
         torx --winit
-    elif command -v cage >/dev/null 2>&1; then
+        return
+    fi
+    # Login session: the native DRM/KMS backend.
+    if torx --drm; then
+        return
+    fi
+    echo "torx-session: the native DRM backend did not start" >&2
+    if command -v cage >/dev/null 2>&1; then
+        echo "torx-session: falling back to cage" >&2
         cage -d -s -- torx --winit
-    else
-        echo "torx-session: no graphical session and 'cage' is not installed" >&2
-        return 127
     fi
 }
 

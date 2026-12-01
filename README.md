@@ -5,9 +5,10 @@ draws the top bar, dock, launcher and app menus, decorates windows
 (server-side titlebar, or the app's own when it draws one), rounds window
 corners and runs the IPC socket that `torxctl` talks to.
 
-It currently runs as a window inside another Wayland or X11 session
-(winit backend). There is no native DRM/TTY backend yet, so the login
-session starts it inside `cage`. Only Dock mode is implemented.
+It runs two ways: as a window inside another Wayland or X11 session
+(winit backend), or natively on a TTY through the DRM/KMS backend for
+login sessions (SDDM and friends start it via the `torx-session` script).
+Only Dock mode is implemented.
 
 Check out `torx-libs` next to this repo first, it is a path dependency.
 
