@@ -22,6 +22,7 @@ use crate::{
     state::{CompositorEvent, TorxState},
 };
 use smithay::desktop::space::SpaceElement as _;
+use smithay::backend::input::PointerMotionEvent as _;
 
 /// Convert a config trigger's key name to a keysym.
 pub fn keysym_for_name(name: &str) -> Option<Keysym> {
@@ -523,6 +524,10 @@ pub fn process_input_event_windowed<B: InputBackend>(state: &mut TorxState, even
                 run_action(state, &action);
             }
         }
+        // libinput reports pointer motion as deltas; winit uses absolute.
+        InputEvent::PointerMotion { event } => {
+            on_pointer_move_relative::<B>(state, event);
+        }
         InputEvent::PointerMotionAbsolute { event } => {
             let output = state.space.outputs().find(|o| o.name() == output_name).cloned();
             if let Some(output) = output {
@@ -538,6 +543,33 @@ pub fn process_input_event_windowed<B: InputBackend>(state: &mut TorxState, even
 fn on_pointer_move_absolute<B: InputBackend>(state: &mut TorxState, evt: B::PointerMotionAbsoluteEvent, output: &Output) {
     let Some(output_geo) = state.space.output_geometry(output) else { return };
     let pos = evt.position_transformed(output_geo.size) + output_geo.loc.to_f64();
+    on_pointer_move_at(state, pos, evt.time_msec());
+}
+
+/// libinput-style relative motion: accumulate deltas, clamp to the
+/// combined output area, then run the shared motion path.
+fn on_pointer_move_relative<B: InputBackend>(state: &mut TorxState, evt: B::PointerMotionEvent) {
+    let mut pos = state.last_pointer_pos + evt.delta();
+    let mut min = (i64::MAX, i64::MAX);
+    let mut max = (i64::MIN, i64::MIN);
+    for o in state.space.outputs() {
+        if let Some(g) = state.space.output_geometry(o) {
+            min.0 = min.0.min(g.loc.x as i64);
+            min.1 = min.1.min(g.loc.y as i64);
+            max.0 = max.0.max((g.loc.x + g.size.w as i32) as i64);
+            max.1 = max.1.max((g.loc.y + g.size.h as i32) as i64);
+        }
+    }
+    if min.0 != i64::MAX {
+        pos.x = pos.x.clamp(min.0 as f64, (max.0 - 1) as f64);
+        pos.y = pos.y.clamp(min.1 as f64, (max.1 - 1) as f64);
+    }
+    on_pointer_move_at(state, smithay::utils::Point::from(pos), evt.time_msec());
+}
+
+/// Shared motion handling: update the pointer location, notify clients,
+/// optionally focus the window under the pointer.
+fn on_pointer_move_at(state: &mut TorxState, pos: smithay::utils::Point<f64, smithay::utils::Logical>, time_msec: u32) {
     // Remember the position for handlers that run inside the pointer's
     // own button dispatch (they cannot query current_location there, 
     // the pointer mutex is held and querying deadlocks the compositor).
@@ -551,7 +583,7 @@ fn on_pointer_move_absolute<B: InputBackend>(state: &mut TorxState, evt: B::Poin
         &MotionEvent {
             location: pos,
             serial,
-            time: evt.time_msec(),
+            time: time_msec,
         },
     );
     pointer.frame(state);
@@ -876,7 +908,7 @@ pub fn toggle_fullscreen(state: &mut TorxState) {
 /// Presses the modifiers, taps the action key, releases. Uses
 /// KeyboardHandle::input so the client's own keymap applies.
 fn send_chord(state: &mut TorxState, keys: &[u32], mods: &[bool]) {
-    use smithay::backend::input::KeyState;
+    use smithay::backend::input::{KeyState};
     use smithay::input::keyboard::{FilterResult, Keycode};
 
     let Some(keyboard) = state.seat.get_keyboard() else {

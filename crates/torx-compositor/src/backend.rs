@@ -52,12 +52,14 @@ pub struct WinitData {
 
 impl DmabufHandler for TorxState {
     fn dmabuf_state(&mut self) -> &mut DmabufState {
-        &mut self.backend_data.dmabuf_state.0
+        match &mut self.backend_data {
+            crate::state::BackendData::Winit(w) => &mut w.dmabuf_state.0,
+            _ => unreachable!("dmabuf only exists on the winit backend"),
+        }
     }
 
     fn dmabuf_imported(&mut self, _global: &DmabufGlobal, dmabuf: smithay::backend::allocator::dmabuf::Dmabuf, notifier: ImportNotifier) {
-        if self
-            .backend_data
+        if crate::winit_data!(self)
             .backend
             .renderer()
             .import_dmabuf(&dmabuf, None)
@@ -160,14 +162,14 @@ pub fn run_winit() {
         dmabuf_state,
         full_redraw: 0,
     };
-    let mut state = TorxState::init(display, event_loop.handle(), data, quit_flag.clone());
+    let mut state = TorxState::init(display, event_loop.handle(), crate::state::BackendData::Winit(data), quit_flag.clone());
     state.started = std::time::Instant::now();
     state.output = Some(output.clone());
     state.ipc_rx = Some(ipc_rx);
 
     state
         .shm_state
-        .update_formats(state.backend_data.backend.renderer().shm_formats());
+        .update_formats(crate::winit_data!(state).backend.renderer().shm_formats());
     state.space.map_output(&output, (0, 0));
 
     // IPC server on its own thread; events flow through the calloop channel.
@@ -187,11 +189,11 @@ pub fn run_winit() {
                 };
                 output.change_current_state(Some(mode), None, None, None);
                 output.set_preferred(mode);
-                StateBackend::reset_buffers(&mut state.backend_data, &output);
+                StateBackend::reset_buffers(crate::winit_data!(state), &output);
                 // The EGL surface is re-sized inside bind(); queue the
                 // next frame so it happens immediately, not on the next
                 // random input event.
-                state.backend_data.backend.window().request_redraw();
+                crate::winit_data!(state).backend.window().request_redraw();
             }
             WinitEvent::Input(event) => {
                 process_input_event_windowed(&mut state, event, OUTPUT_NAME);
@@ -204,7 +206,7 @@ pub fn run_winit() {
         // while it sleeps, so apps visibly freeze until the next mouse
         // move. A redraw request paces us at the parent's vsync.
         if state.running.load(Ordering::SeqCst) {
-            state.backend_data.backend.window().request_redraw();
+            crate::winit_data!(state).backend.window().request_redraw();
         }
 
         if let PumpStatus::Exit(_) = status {
@@ -241,7 +243,7 @@ pub fn run_winit() {
             // Chrome textures refresh before bind: a short mutable borrow
             // of the renderer next to immutable state fields (disjoint).
             let new_chrome = {
-                let renderer = state.backend_data.backend.renderer();
+                let renderer = crate::winit_data!(state).backend.renderer();
                 let previous = state.last_chrome.as_ref();
                 let out = state.output.clone();
                 out.as_ref().and_then(|o| {
@@ -265,20 +267,21 @@ pub fn run_winit() {
                 state.last_chrome = Some(frame);
             }
 
-            state.backend_data.full_redraw = state.backend_data.full_redraw.saturating_sub(1);
-            let full_redraw_now = state.backend_data.full_redraw;
+            crate::winit_data!(state).full_redraw = crate::winit_data!(state).full_redraw.saturating_sub(1);
+            let full_redraw_now = crate::winit_data!(state).full_redraw;
 
             // A minimized/occluded nested window makes the EGL surface
             // queries fail (EGL_BAD_SURFACE spam); skip the frame BEFORE
             // touching the surface, including the buffer_age query.
-            let minimized = state.backend_data.backend.window().is_minimized().unwrap_or(false);
+            let minimized = crate::winit_data!(state).backend.window().is_minimized().unwrap_or(false);
             if !minimized {
             let age = if full_redraw_now > 0 {
                 0
             } else {
-                state.backend_data.backend.buffer_age().unwrap_or(0)
+                crate::winit_data!(state).backend.buffer_age().unwrap_or(0)
             };
-            let render_res = state.backend_data.backend.bind().and_then(|(renderer, mut fb)| {
+            let w = crate::winit_data!(state);
+            let render_res = w.backend.bind().and_then(|(renderer, mut fb)| {
                 // Inside bind(): granular field borrows only, never
                 // &mut state as a whole (the renderer borrows the backend).
                 let pointer_loc = state.pointer.current_location();
@@ -301,7 +304,7 @@ pub fn run_winit() {
                     renderer,
                 ));
 
-                let damage_tracker = &mut state.backend_data.damage_tracker;
+                let damage_tracker = &mut w.damage_tracker;
                 damage_tracker
                     .render_output(renderer, &mut fb, age, &elements, CLEAR_COLOR)
                     .map_err(|err| match err {
@@ -314,7 +317,7 @@ pub fn run_winit() {
                 Ok(render_output_result) => {
                     let has_rendered = render_output_result.damage.is_some();
                     if let Some(damage) = render_output_result.damage {
-                        if let Err(err) = state.backend_data.backend.submit(Some(damage)) {
+                        if let Err(err) = w.backend.submit(Some(damage)) {
                             warn!("failed to submit buffer: {err}");
                         }
                     }

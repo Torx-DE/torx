@@ -26,10 +26,17 @@ libc = "0.2"
 smithay = { version = "0.7", default-features = false, features = [
     "backend_winit",
     "backend_drm",
+    "backend_udev",
+    "backend_libinput",
+    "backend_gbm",
+    "backend_egl",
+    "backend_session_libseat",
     "desktop",
     "wayland_frontend",
 ] }
 calloop = "0.14"
+thiserror = "2"
+smithay-drm-extras = "0.1"
 xkbcommon = "0.8"
 png = "0.17"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

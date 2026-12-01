@@ -101,10 +101,91 @@ impl TorxState {
     pub fn socket_name(&self) -> String {
         self.wayland_socket.clone()
     }
+
+}
+
+/// Field-level backend access: lets the render paths borrow the backend
+/// while other state fields stay borrowed.
+#[macro_export]
+macro_rules! winit_data {
+    ($s:expr) => {
+        match &mut $s.backend_data {
+            $crate::state::BackendData::Winit(w) => w,
+            _ => unreachable!("not running on the winit backend"),
+        }
+    };
+}
+
+#[macro_export]
+macro_rules! udev_data {
+    ($s:expr) => {
+        match &mut $s.backend_data {
+            $crate::state::BackendData::Udev(u) => u,
+            _ => unreachable!("not running on the DRM backend"),
+        }
+    };
+}
+
+/// Space-level primary-scanout update, usable while another state field
+/// is borrowed mutably (the DRM render path).
+pub fn update_primary_scanout_space(
+    space: &Space<WindowElement>,
+    output: &smithay::output::Output,
+    render_element_states: &RenderElementStates,
+) {
+    space.elements().for_each(|window| {
+        window.with_surfaces(|surface, states| {
+            smithay::desktop::utils::update_surface_primary_scanout_output(
+                surface,
+                output,
+                states,
+                render_element_states,
+                smithay::backend::renderer::element::default_primary_scanout_output_compare,
+            );
+        });
+    });
+    let map = smithay::desktop::layer_map_for_output(output);
+    for layer_surface in map.layers() {
+        layer_surface.with_surfaces(|surface, states| {
+            smithay::desktop::utils::update_surface_primary_scanout_output(
+                surface,
+                output,
+                states,
+                render_element_states,
+                smithay::backend::renderer::element::default_primary_scanout_output_compare,
+            );
+        });
+    }
+}
+
+/// Space-level frame callbacks, same shape as post_repaint_windowed but
+/// without needing the whole state.
+pub fn post_repaint_space(
+    space: &Space<WindowElement>,
+    output: &smithay::output::Output,
+    time: impl Into<Time<Monotonic>>,
+    _render_element_states: &RenderElementStates,
+) {
+    let time = time.into();
+    let throttle = Some(Duration::from_secs(1));
+    space.elements().for_each(|window| {
+        if space.outputs_for_element(window).contains(output) {
+            window.send_frame(output, time, throttle, smithay::desktop::utils::surface_primary_scanout_output);
+        }
+    });
+    let map = smithay::desktop::layer_map_for_output(output);
+    for layer_surface in map.layers() {
+        layer_surface.send_frame(output, time, throttle, smithay::desktop::utils::surface_primary_scanout_output);
+    }
+}
+
+pub enum BackendData {
+    Winit(WinitData),
+    Udev(crate::backend_drm::UdevData),
 }
 
 pub struct TorxState {
-    pub backend_data: WinitData,
+    pub backend_data: BackendData,
     pub display_handle: DisplayHandle,
     pub running: Arc<AtomicBool>,
     pub handle: LoopHandle<'static, TorxState>,
@@ -185,7 +266,7 @@ impl TorxState {
     pub fn init(
         display: Display<TorxState>,
         handle: LoopHandle<'static, TorxState>,
-        backend_data: WinitData,
+        backend_data: BackendData,
         quit_flag: Arc<AtomicBool>,
     ) -> TorxState {
         let dh = display.handle();

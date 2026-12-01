@@ -4,6 +4,7 @@
 //! the safe way to test a compositor. A native TTY/DRM backend comes later.
 
 mod backend;
+mod backend_drm;
 mod blur;
 mod chrome;
 mod element;
@@ -35,6 +36,10 @@ fn main() {
             tracing::info!("Torx starting with the winit (nested) backend");
             backend::run_winit();
         }
+        Some("--drm") => {
+            tracing::info!("Torx starting with the native DRM backend");
+            backend_drm::run_udev();
+        }
         Some("--version") => {
             println!("torx {} (Torx Desktop Environment)", env!("CARGO_PKG_VERSION"));
         }
@@ -56,7 +61,7 @@ fn main() {
         }
         Some(other) => {
             eprintln!("unknown argument: {other}");
-            eprintln!("usage: torx [--winit] | --version | --dry-run");
+            eprintln!("usage: torx [--winit] [--drm] | --version | --dry-run");
             std::process::exit(2);
         }
     }
