@@ -1,0 +1,43 @@
+[workspace]
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+# Shared Torx crates (side-by-side checkout of torx-libs).
+torx-model = { path = "../torx-libs/crates/torx-model" }
+torx-style = { path = "../torx-libs/crates/torx-style" }
+torx-layout = { path = "../torx-libs/crates/torx-layout" }
+torx-config = { path = "../torx-libs/crates/torx-config" }
+torx-ipc = { path = "../torx-libs/crates/torx-ipc" }
+torx-services = { path = "../torx-libs/crates/torx-services" }
+torx-client = { path = "../torx-libs/crates/torx-client" }
+torx-shell = { path = "../torx-libs/crates/torx-shell" }
+torx-lock = { path = "../torx-libs/crates/torx-lock" }
+torx-testkit = { path = "../torx-libs/crates/torx-testkit" }
+cosmic-text = "0.19"
+tiny-skia = "0.12"
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", default-features = false, features = ["client", "unstable"] }
+libc = "0.2"
+smithay = { version = "0.7", default-features = false, features = [
+    "backend_winit",
+    "backend_drm",
+    "desktop",
+    "wayland_frontend",
+] }
+calloop = "0.14"
+xkbcommon = "0.8"
+png = "0.17"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+panic = "unwind" # the compositor must catch panics
