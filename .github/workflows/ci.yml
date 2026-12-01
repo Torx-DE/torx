@@ -1,0 +1,14 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      # The apps build against ../torx-libs, so check both out side by side.
+      - uses: actions/checkout@v4
+        with: { path: torx }
+      - uses: actions/checkout@v4
+        with: { repository: Torx-DE/torx-libs, path: torx-libs }
+      - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --manifest-path torx/Cargo.toml
