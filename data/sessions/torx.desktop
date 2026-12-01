@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Torx
+Comment=Torx Desktop Environment
+Exec=torx-session
+TryExec=torx-session
+Type=Application
+DesktopNames=Torx

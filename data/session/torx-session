@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# torx-session - start the Torx Desktop Environment.
+#
+#  * From a display manager (SDDM, GDM, LightDM, greetd): there is no
+#    graphical session yet. Torx has no native DRM/KMS backend at this
+#    stage, so it runs fullscreen inside `cage`, a tiny kiosk compositor
+#    that owns the GPU and the input devices. This is a stopgap until the
+#    native DRM backend lands.
+#  * From inside an existing Wayland/X11 session: Torx runs as a window.
+#
+# Exit status 0 from the compositor (e.g. "Quit Torx") ends the session.
+# Crashes restart it, up to 3 times within 60 seconds.
+set -u
+
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=Torx
+export XDG_SESSION_DESKTOP=torx
+export DESKTOP_SESSION=torx
+export MOZ_ENABLE_WAYLAND=1
+export ELECTRON_OZONE_PLATFORM_HINT=auto
+export QT_QPA_PLATFORM="wayland;xcb"
+
+# Session D-Bus (pam_systemd normally provides it; this is the fallback).
+if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v dbus-run-session >/dev/null 2>&1; then
+    exec dbus-run-session -- "$0" "$@"
+fi
+
+dbus-update-activation-environment --systemd \
+    XDG_SESSION_TYPE XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP 2>/dev/null || true
+systemctl --user import-environment \
+    XDG_SESSION_TYPE XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP 2>/dev/null || true
+
+log_dir="${XDG_STATE_HOME:-$HOME/.local/state}/torx"
+mkdir -p "$log_dir"
+log="$log_dir/session.log"
+
+run_torx() {
+    if [ -n "${WAYLAND_DISPLAY:-}" ] || [ -n "${DISPLAY:-}" ]; then
+        torx --winit
+    elif command -v cage >/dev/null 2>&1; then
+        cage -d -s -- torx --winit
+    else
+        echo "torx-session: no graphical session and 'cage' is not installed" >&2
+        return 127
+    fi
+}
+
+crashes=()
+while :; do
+    run_torx >>"$log" 2>&1
+    status=$?
+    [ "$status" -eq 0 ] && break
+    now=$(date +%s)
+    recent=()
+    for t in "${crashes[@]}"; do [ $((now - t)) -lt 60 ] && recent+=("$t"); done
+    crashes=("${recent[@]}" "$now")
+    if [ "${#crashes[@]}" -gt 3 ]; then
+        echo "torx-session: crashing repeatedly (last status $status), giving up" >>"$log"
+        exit "$status"
+    fi
+    echo "torx-session: torx exited with status $status, restarting" >>"$log"
+    sleep 1
+done
